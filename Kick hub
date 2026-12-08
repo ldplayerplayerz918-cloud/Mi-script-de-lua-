@@ -1,0 +1,415 @@
+--// Compatible con Delta Executor
+local function safeInit()
+	local Players = game:GetService("Players")
+	local UserInputService = game:GetService("UserInputService")
+	local RunService = game:GetService("RunService")
+	local CoreGui = game:GetService("CoreGui")
+
+	local LocalPlayer = Players.LocalPlayer
+	while not LocalPlayer do
+		Players.ChildAdded:Wait()
+		LocalPlayer = Players.LocalPlayer
+	end
+
+	local function getGuiParent()
+		local ok, hui = pcall(function()
+			return gethui and gethui()
+		end)
+		if ok and hui then
+			return hui
+		end
+
+		local okCore, core = pcall(function()
+			return CoreGui
+		end)
+		if okCore and core then
+			return core
+		end
+
+		return LocalPlayer:WaitForChild("PlayerGui", 10)
+	end
+
+	local parentGui = getGuiParent()
+	if not parentGui then
+		warn("No se encontro un contenedor valido para la GUI.")
+		return
+	end
+
+	--// IDs de Animaciones
+	local EmoteIDs = {
+		Dropkick = 127764273000599,
+		["MMA kick"] = 88347541858075,
+		["Serious punch"] = 112242378828218,
+		Slap = 118273721275238,
+		Pistol = 129800729455321,
+		["540 kick"] = 110818898489443,
+	}
+
+	--// Estado del Script
+	local flingPower = 250000
+	local flingEnabled = false
+	local isGuiOpen = true
+	local activeTrack = nil
+	local rainbowGradients = {}
+
+	-- Limpiar instancia anterior si existe
+	local oldGui = parentGui:FindFirstChild("MoonRainbowFlingGUI")
+	if oldGui then
+		pcall(function()
+			oldGui:Destroy()
+		end)
+	end
+
+	local ScreenGui = Instance.new("ScreenGui")
+	ScreenGui.Name = "MoonRainbowFlingGUI"
+	ScreenGui.ResetOnSpawn = false
+	ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	ScreenGui.IgnoreGuiInset = true
+
+	local placed = pcall(function()
+		ScreenGui.Parent = parentGui
+	end)
+	if not placed then
+		ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui", 10)
+	end
+
+	--// Paleta Azul Moon + Borde Arcoíris
+	local MOON_DARK = Color3.fromRGB(10, 18, 36)
+	local MOON_PANEL = Color3.fromRGB(16, 30, 58)
+	local MOON_INPUT = Color3.fromRGB(12, 22, 44)
+	local TEXT_COLOR = Color3.fromRGB(225, 238, 255)
+
+	local function addRainbowBorder(parent, thickness, cornerRadius)
+		pcall(function()
+			if cornerRadius and cornerRadius > 0 then
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, cornerRadius)
+				corner.Parent = parent
+			end
+
+			local stroke = Instance.new("UIStroke")
+			stroke.Thickness = thickness or 2
+			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			stroke.Color = Color3.new(1, 1, 1)
+			stroke.Parent = parent
+
+			local grad = Instance.new("UIGradient")
+			grad.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 80)),
+				ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 165, 0)),
+				ColorSequenceKeypoint.new(0.40, Color3.fromRGB(255, 255, 0)),
+				ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 255, 140)),
+				ColorSequenceKeypoint.new(0.80, Color3.fromRGB(0, 170, 255)),
+				ColorSequenceKeypoint.new(1.00, Color3.fromRGB(180, 0, 255)),
+			})
+			grad.Parent = stroke
+
+			table.insert(rainbowGradients, grad)
+		end)
+	end
+
+	--// Arrastrar cualquier bloque
+	local function makeDraggable(frame)
+		local dragging = false
+		local dragInput, dragStart, startPos
+
+		frame.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				dragStart = input.Position
+				startPos = frame.Position
+
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
+
+		frame.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				dragInput = input
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(input)
+			if input == dragInput and dragging then
+				local delta = input.Position - dragStart
+				frame.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end)
+	end
+
+	--// Contenedor Principal
+	local RootContainer = Instance.new("Frame")
+	RootContainer.Name = "RootContainer"
+	RootContainer.Size = UDim2.new(1, 0, 1, 0)
+	RootContainer.BackgroundTransparency = 1
+	RootContainer.Parent = ScreenGui
+
+	--// Panel Superior
+	local TopPanel = Instance.new("Frame")
+	TopPanel.Name = "TopPanel"
+	TopPanel.Size = UDim2.new(0, 300, 0, 150)
+	TopPanel.Position = UDim2.new(0.55, 0, 0.08, 0)
+	TopPanel.BackgroundColor3 = MOON_DARK
+	TopPanel.BorderSizePixel = 0
+	TopPanel.Parent = RootContainer
+	addRainbowBorder(TopPanel, 2.5, 8)
+	makeDraggable(TopPanel)
+
+	local TitleBar = Instance.new("TextLabel")
+	TitleBar.Size = UDim2.new(1, -16, 0, 22)
+	TitleBar.Position = UDim2.new(0, 8, 0, 4)
+	TitleBar.BackgroundTransparency = 1
+	TitleBar.Font = Enum.Font.GothamBold
+	TitleBar.TextSize = 11
+	TitleBar.TextXAlignment = Enum.TextXAlignment.Left
+	TitleBar.TextColor3 = Color3.fromRGB(130, 195, 255)
+	TitleBar.Text = "MOON EMOTE FLING  [+ Abrir / - Cerrar]"
+	TitleBar.Parent = TopPanel
+
+	local PowerLabel = Instance.new("TextLabel")
+	PowerLabel.Size = UDim2.new(0.42, 0, 0, 28)
+	PowerLabel.Position = UDim2.new(0, 10, 0, 30)
+	PowerLabel.BackgroundTransparency = 1
+	PowerLabel.Font = Enum.Font.GothamBold
+	PowerLabel.TextSize = 14
+	PowerLabel.TextXAlignment = Enum.TextXAlignment.Left
+	PowerLabel.TextColor3 = TEXT_COLOR
+	PowerLabel.Text = "Power:"
+	PowerLabel.Parent = TopPanel
+
+	local PowerBox = Instance.new("TextBox")
+	PowerBox.Size = UDim2.new(0.52, 0, 0, 28)
+	PowerBox.Position = UDim2.new(0.45, 0, 0, 30)
+	PowerBox.BackgroundColor3 = MOON_INPUT
+	PowerBox.Font = Enum.Font.GothamBold
+	PowerBox.TextSize = 14
+	PowerBox.TextColor3 = Color3.fromRGB(120, 220, 255)
+	PowerBox.Text = tostring(flingPower)
+	PowerBox.ClearTextOnFocus = false
+	PowerBox.Parent = TopPanel
+	addRainbowBorder(PowerBox, 1.5, 6)
+
+	PowerBox.FocusLost:Connect(function()
+		local num = tonumber(PowerBox.Text)
+		if num then
+			flingPower = num
+		end
+		PowerBox.Text = tostring(flingPower)
+	end)
+
+	local FlingToggleBtn = Instance.new("TextButton")
+	FlingToggleBtn.Size = UDim2.new(1, -20, 0, 28)
+	FlingToggleBtn.Position = UDim2.new(0, 10, 0, 64)
+	FlingToggleBtn.BackgroundColor3 = Color3.fromRGB(25, 55, 105)
+	FlingToggleBtn.Font = Enum.Font.GothamBold
+	FlingToggleBtn.TextSize = 12
+	FlingToggleBtn.TextColor3 = TEXT_COLOR
+	FlingToggleBtn.Text = "Fling: OFF (Toca jugadores)"
+	FlingToggleBtn.Parent = TopPanel
+	addRainbowBorder(FlingToggleBtn, 1.5, 6)
+
+	FlingToggleBtn.MouseButton1Click:Connect(function()
+		flingEnabled = not flingEnabled
+		if flingEnabled then
+			FlingToggleBtn.Text = "Fling: ON (Power " .. tostring(flingPower) .. ")"
+			FlingToggleBtn.BackgroundColor3 = Color3.fromRGB(20, 110, 140)
+		else
+			FlingToggleBtn.Text = "Fling: OFF (Toca jugadores)"
+			FlingToggleBtn.BackgroundColor3 = Color3.fromRGB(25, 55, 105)
+		end
+	end)
+
+	local AnimIdBox = Instance.new("TextBox")
+	AnimIdBox.Size = UDim2.new(0.64, -12, 0, 30)
+	AnimIdBox.Position = UDim2.new(0, 10, 0, 102)
+	AnimIdBox.BackgroundColor3 = MOON_INPUT
+	AnimIdBox.Font = Enum.Font.Gotham
+	AnimIdBox.TextSize = 13
+	AnimIdBox.TextColor3 = TEXT_COLOR
+	AnimIdBox.PlaceholderText = "Anim ID..."
+	AnimIdBox.PlaceholderColor3 = Color3.fromRGB(120, 145, 185)
+	AnimIdBox.Text = ""
+	AnimIdBox.Parent = TopPanel
+	addRainbowBorder(AnimIdBox, 1.5, 6)
+
+	local PlayBtn = Instance.new("TextButton")
+	PlayBtn.Size = UDim2.new(0.34, 0, 0, 30)
+	PlayBtn.Position = UDim2.new(0.65, 2, 0, 102)
+	PlayBtn.BackgroundColor3 = Color3.fromRGB(24, 92, 68)
+	PlayBtn.Font = Enum.Font.GothamBold
+	PlayBtn.TextSize = 13
+	PlayBtn.TextColor3 = Color3.fromRGB(220, 255, 235)
+	PlayBtn.Text = "Play"
+	PlayBtn.Parent = TopPanel
+	addRainbowBorder(PlayBtn, 1.5, 6)
+
+	--// Reproducir Emote permitiendo movimiento
+	local function playMovingEmote(animId)
+		pcall(function()
+			local numericId = tonumber(tostring(animId):match("%d+"))
+			if not numericId or numericId == 0 then return end
+
+			local character = LocalPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not humanoid then return end
+
+			local animator = humanoid:FindFirstChildOfClass("Animator")
+			if not animator then
+				animator = Instance.new("Animator")
+				animator.Parent = humanoid
+			end
+
+			if activeTrack then
+				pcall(function()
+					activeTrack:Stop()
+					activeTrack:Destroy()
+				end)
+				activeTrack = nil
+			end
+
+			local animation = Instance.new("Animation")
+			animation.AnimationId = "rbxassetid://" .. tostring(numericId)
+
+			local track = animator:LoadAnimation(animation)
+			track.Priority = Enum.AnimationPriority.Action
+			track:Play(0.1, 1, 1)
+			activeTrack = track
+
+			humanoid.WalkSpeed = math.max(humanoid.WalkSpeed, 16)
+			humanoid.JumpPower = math.max(humanoid.JumpPower, 50)
+			humanoid.UseJumpPower = true
+		end)
+	end
+
+	PlayBtn.MouseButton1Click:Connect(function()
+		playMovingEmote(AnimIdBox.Text)
+	end)
+
+	--// Fling al tocar jugadores
+	local function applyFlingToCharacter(targetChar)
+		if not flingEnabled then return end
+		if not targetChar or targetChar == LocalPlayer.Character then return end
+
+		pcall(function()
+			local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
+			local myChar = LocalPlayer.Character
+			local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+			if not targetRoot or not myRoot then return end
+
+			local direction = targetRoot.Position - myRoot.Position
+			if direction.Magnitude < 0.01 then
+				direction = myRoot.CFrame.LookVector
+			else
+				direction = direction.Unit
+			end
+
+			local forceVector = (direction + Vector3.new(0, 0.55, 0)).Unit * flingPower
+			targetRoot.AssemblyLinearVelocity = forceVector
+			targetRoot.AssemblyAngularVelocity = Vector3.new(1, 1, 1) * math.clamp(flingPower / 1000, 50, 500)
+		end)
+	end
+
+	local function hookCharacterFling(char)
+		task.spawn(function()
+			local root = char:WaitForChild("HumanoidRootPart", 10)
+			if not root then return end
+
+			root.Touched:Connect(function(hit)
+				if not flingEnabled then return end
+				local model = hit and hit:FindFirstAncestorOfClass("Model")
+				if model and model ~= char and model:FindFirstChildOfClass("Humanoid") then
+					applyFlingToCharacter(model)
+				end
+			end)
+		end)
+	end
+
+	if LocalPlayer.Character then
+		hookCharacterFling(LocalPlayer.Character)
+	end
+	LocalPlayer.CharacterAdded:Connect(hookCharacterFling)
+
+	--// Botones Desplazables de Emotes
+	local function createEmoteButton(parent, emoteName, yOffset, height)
+		local btn = Instance.new("TextButton")
+		btn.Name = emoteName .. "Btn"
+		btn.Size = UDim2.new(1, -12, 0, height or 36)
+		btn.Position = UDim2.new(0, 6, 0, yOffset)
+		btn.BackgroundColor3 = MOON_PANEL
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 14
+		btn.TextColor3 = TEXT_COLOR
+		btn.Text = emoteName
+		btn.Parent = parent
+		addRainbowBorder(btn, 1.8, 6)
+
+		btn.MouseButton1Click:Connect(function()
+			playMovingEmote(EmoteIDs[emoteName])
+		end)
+	end
+
+	local LeftGroup = Instance.new("Frame")
+	LeftGroup.Name = "LeftEmoteGroup"
+	LeftGroup.Size = UDim2.new(0, 185, 0, 134)
+	LeftGroup.Position = UDim2.new(0.45, 0, 0.45, 0)
+	LeftGroup.BackgroundColor3 = MOON_DARK
+	LeftGroup.BorderSizePixel = 0
+	LeftGroup.Parent = RootContainer
+	addRainbowBorder(LeftGroup, 2, 8)
+	makeDraggable(LeftGroup)
+
+	createEmoteButton(LeftGroup, "Dropkick", 8, 36)
+	createEmoteButton(LeftGroup, "MMA kick", 49, 36)
+	createEmoteButton(LeftGroup, "Serious punch", 90, 36)
+
+	local RightGroup = Instance.new("Frame")
+	RightGroup.Name = "RightEmoteGroup"
+	RightGroup.Size = UDim2.new(0, 185, 0, 134)
+	RightGroup.Position = UDim2.new(0.62, 0, 0.45, 0)
+	RightGroup.BackgroundColor3 = MOON_DARK
+	RightGroup.BorderSizePixel = 0
+	RightGroup.Parent = RootContainer
+	addRainbowBorder(RightGroup, 2, 8)
+	makeDraggable(RightGroup)
+
+	createEmoteButton(RightGroup, "Slap", 8, 36)
+	createEmoteButton(RightGroup, "Pistol", 49, 36)
+	createEmoteButton(RightGroup, "540 kick", 90, 36)
+
+	--// Abrir / Cerrar con '+' y '-'
+	local function setGuiState(open)
+		isGuiOpen = open
+		RootContainer.Visible = open
+	end
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+
+		if input.KeyCode == Enum.KeyCode.Equals or input.KeyCode == Enum.KeyCode.KeypadPlus then
+			setGuiState(true)
+		elseif input.KeyCode == Enum.KeyCode.Minus or input.KeyCode == Enum.KeyCode.KeypadMinus then
+			setGuiState(false)
+		end
+	end)
+
+	--// Rotación continua de bordes arcoíris
+	RunService.RenderStepped:Connect(function(dt)
+		if not isGuiOpen then return end
+		pcall(function()
+			for _, grad in ipairs(rainbowGradients) do
+				grad.Rotation = (grad.Rotation + dt * 95) % 360
+			end
+		end)
+	end)
+end
+
+task.spawn(safeInit)
